@@ -1,0 +1,213 @@
+﻿@page "/"
+@using BlazorStateMgmtExp.Client.Services
+@using BlazorStateMgmtExp.Client.Models
+@inject AppStateService StateService
+@implements IDisposable
+
+<PageTitle>State Management Experiment</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large">
+    <MudGrid>
+        <MudItem xs="12">
+            <MudPaper Class="pa-4 ma-2">
+                <MudText Typo="Typo.h4" Class="mb-4">Application State Management</MudText>
+                
+                <!-- Current State Display -->
+                <MudCard Class="mb-4">
+                    <MudCardContent>
+                        <MudText Typo="Typo.h6" Class="mb-2">Current Application State</MudText>
+                        <MudGrid>
+                            <MudItem xs="6">
+                                <MudChip T="string" Color="@GetConnectivityColor()" Label="true" Size="Size.Large">
+                                    Connectivity: @currentState.Connectivity
+                                </MudChip>
+                            </MudItem>
+                            <MudItem xs="6">
+                                <MudChip T="string" Color="@GetAvailabilityColor()" Label="true" Size="Size.Large">
+                                    Availability: @currentState.Availability
+                                </MudChip>
+                            </MudItem>
+                        </MudGrid>
+                        <MudDivider Class="my-3" />
+                        <MudText Typo="Typo.body1">
+                            <strong>Can Accept Input:</strong> 
+                            <MudChip T="string" Color="@(currentState.CanAcceptInput ? Color.Success : Color.Error)" Size="Size.Small">
+                                @currentState.CanAcceptInput
+                            </MudChip>
+                        </MudText>
+                        <MudText Typo="Typo.body2" Class="mt-2">
+                            Last Updated: @currentState.LastUpdated.ToString("HH:mm:ss.fff")
+                        </MudText>
+                    </MudCardContent>
+                </MudCard>
+
+                <!-- Test Controls -->
+                <MudCard>
+                    <MudCardContent>
+                        <MudText Typo="Typo.h6" Class="mb-3">State Testing Controls</MudText>
+                        
+                        <MudGrid>
+                            <MudItem xs="12" md="4">
+                                <MudText Typo="Typo.subtitle1" Class="mb-2">Connectivity Tests</MudText>
+                                <MudButton Variant="Variant.Filled" 
+                                          Color="Color.Error" 
+                                          Class="mb-2 mr-2" 
+                                          OnClick="SimulateNetworkError"
+                                          FullWidth="true">
+                                    Simulate Network Error
+                                </MudButton>
+                                <MudButton Variant="Variant.Filled" 
+                                          Color="Color.Success" 
+                                          OnClick="SimulateOnline"
+                                          FullWidth="true">
+                                    Go Online
+                                </MudButton>
+                            </MudItem>
+                            
+                            <MudItem xs="12" md="4">
+                                <MudText Typo="Typo.subtitle1" Class="mb-2">Availability Tests</MudText>
+                                <MudButton Variant="Variant.Filled" 
+                                          Color="Color.Warning" 
+                                          Class="mb-2 mr-2" 
+                                          OnClick="SimulateClosed"
+                                          FullWidth="true">
+                                    Simulate Closed State
+                                </MudButton>
+                                <MudButton Variant="Variant.Filled" 
+                                          Color="Color.Info" 
+                                          OnClick="SimulateOpen"
+                                          FullWidth="true">
+                                    Go Open
+                                </MudButton>
+                            </MudItem>
+                            
+                            <MudItem xs="12" md="4">
+                                <MudText Typo="Typo.subtitle1" Class="mb-2">Recovery Tests</MudText>
+                                <MudButton Variant="Variant.Filled" 
+                                          Color="Color.Success" 
+                                          Class="mb-2" 
+                                          OnClick="SimulateFullRecovery"
+                                          FullWidth="true">
+                                    Full Recovery
+                                </MudButton>
+                                <MudButton Variant="Variant.Outlined" 
+                                          Color="Color.Secondary" 
+                                          OnClick="ResetToDefault"
+                                          FullWidth="true">
+                                    Reset to Default
+                                </MudButton>
+                            </MudItem>
+                        </MudGrid>
+                    </MudCardContent>
+                </MudCard>
+
+                <!-- Error Display -->
+                @if (!string.IsNullOrEmpty(lastError))
+                {
+                    <MudAlert Severity="Severity.Error" Class="mt-3" ShowCloseIcon="true" CloseIconClicked="ClearError">
+                        @lastError
+                    </MudAlert>
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+</MudContainer>
+
+@code {
+    private AppState currentState = AppState.Default;
+    private string lastError = string.Empty;
+
+    protected override void OnInitialized()
+    {
+        currentState = StateService.CurrentState;
+        StateService.StateChanged += OnStateChanged;
+    }
+
+    private void OnStateChanged(AppState newState)
+    {
+        currentState = newState;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private Color GetConnectivityColor() => currentState.Connectivity switch
+    {
+        ConnectivityState.Online => Color.Success,
+        ConnectivityState.Offline => Color.Error,
+        _ => Color.Default
+    };
+
+    private Color GetAvailabilityColor() => currentState.Availability switch
+    {
+        AvailabilityState.Open => Color.Info,
+        AvailabilityState.Closed => Color.Warning,
+        _ => Color.Default
+    };
+
+    private void SimulateNetworkError()
+    {
+        var result = StateService.SimulateNetworkError();
+        HandleResult(result, "Network error simulated");
+    }
+
+    private void SimulateOnline()
+    {
+        var result = StateService.UpdateConnectivity(ConnectivityState.Online);
+        HandleResult(result, "Connectivity restored");
+    }
+
+    private void SimulateClosed()
+    {
+        var result = StateService.SimulateClosedState();
+        HandleResult(result, "Application closed");
+    }
+
+    private void SimulateOpen()
+    {
+        var result = StateService.UpdateAvailability(AvailabilityState.Open);
+        HandleResult(result, "Application opened");
+    }
+
+    private void SimulateFullRecovery()
+    {
+        var result = StateService.SimulateRecovery();
+        HandleResult(result, "Full recovery completed");
+    }
+
+    private void ResetToDefault()
+    {
+        var connectivityResult = StateService.UpdateConnectivity(ConnectivityState.Online);
+        var availabilityResult = StateService.UpdateAvailability(AvailabilityState.Open);
+        
+        if (connectivityResult.IsSuccess && availabilityResult.IsSuccess)
+        {
+            lastError = string.Empty;
+        }
+        else
+        {
+            lastError = "Reset failed";
+        }
+    }
+
+    private void HandleResult(CSharpFunctionalExtensions.Result result, string successMessage)
+    {
+        if (result.IsFailure)
+        {
+            lastError = result.Error;
+        }
+        else
+        {
+            lastError = string.Empty;
+        }
+    }
+
+    private void ClearError()
+    {
+        lastError = string.Empty;
+    }
+
+    public void Dispose()
+    {
+        StateService.StateChanged -= OnStateChanged;
+    }
+}
+
