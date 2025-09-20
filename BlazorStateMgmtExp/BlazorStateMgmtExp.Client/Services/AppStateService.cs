@@ -90,4 +90,42 @@ public class AppStateService
     {
         _stateChangeHandlers.Add(handler);
     }
+
+    public Result HandleErrorReport(ErrorReport errorReport)
+    {
+        try
+        {
+            var shouldUpdateState = DetermineStateChange(errorReport);
+
+            if (shouldUpdateState.connectivity.HasValue)
+            {
+                var result = UpdateConnectivity(shouldUpdateState.connectivity.Value);
+                if (result.IsFailure) return result;
+            }
+
+            if (shouldUpdateState.availability.HasValue)
+            {
+                var result = UpdateAvailability(shouldUpdateState.availability.Value);
+                if (result.IsFailure) return result;
+            }
+
+            return Result.Success();
+        }
+        catch (Exception ex)
+        {
+            return Result.Failure($"Failed to handle error report: {ex.Message}");
+        }
+    }
+
+    private (ConnectivityState? connectivity, AvailabilityState? availability) DetermineStateChange(ErrorReport errorReport)
+    {
+        return errorReport.ErrorType switch
+        {
+            ErrorType.Network => (ConnectivityState.Offline, null),
+            ErrorType.Service when errorReport.Severity == ErrorSeverity.Critical => (null, AvailabilityState.Closed),
+            ErrorType.API when errorReport.Severity >= ErrorSeverity.High => (null, AvailabilityState.Closed),
+            ErrorType.Critical => (ConnectivityState.Offline, AvailabilityState.Closed),
+            _ => (null, null)
+        };
+    }
 }

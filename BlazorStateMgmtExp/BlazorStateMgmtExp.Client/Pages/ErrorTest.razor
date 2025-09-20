@@ -1,0 +1,365 @@
+@page "/error-test"
+@using BlazorStateMgmtExp.Client.Services
+@using BlazorStateMgmtExp.Client.Models
+@using BlazorStateMgmtExp.Client.Components
+@inject ErrorReportingService ErrorReporting
+@inject AppStateService StateService
+@implements IDisposable
+
+<PageTitle>Error Testing</PageTitle>
+
+<ErrorMonitor ErrorId="ErrorTestPage">
+    <MudContainer MaxWidth="MaxWidth.Large">
+        <MudGrid>
+            <MudItem xs="12">
+                <MudPaper Class="pa-4 ma-2">
+                    <MudText Typo="Typo.h4" Class="mb-4">Error Monitoring & State Management</MudText>
+
+                    <!-- Current State Display -->
+                    <MudCard Class="mb-4">
+                        <MudCardContent>
+                            <MudText Typo="Typo.h6" Class="mb-2">Current Application State</MudText>
+                            <MudGrid>
+                                <MudItem xs="6">
+                                    <MudChip T="string" Color="@GetConnectivityColor()" Label="true" Size="Size.Large">
+                                        Connectivity: @currentState.Connectivity
+                                    </MudChip>
+                                </MudItem>
+                                <MudItem xs="6">
+                                    <MudChip T="string" Color="@GetAvailabilityColor()" Label="true" Size="Size.Large">
+                                        Availability: @currentState.Availability
+                                    </MudChip>
+                                </MudItem>
+                            </MudGrid>
+                            <MudDivider Class="my-3" />
+                            <MudText Typo="Typo.body1">
+                                <strong>Can Accept Input:</strong>
+                                <MudChip T="string" Color="@(currentState.CanAcceptInput ? Color.Success : Color.Error)" Size="Size.Small">
+                                    @currentState.CanAcceptInput
+                                </MudChip>
+                            </MudText>
+                            <MudText Typo="Typo.body2" Class="mt-2">
+                                Last Updated: @currentState.LastUpdated.ToString("HH:mm:ss.fff")
+                            </MudText>
+                        </MudCardContent>
+                    </MudCard>
+
+                    <MudGrid>
+                        <MudItem xs="12" md="6">
+                            <MudCard Class="mb-4">
+                                <MudCardContent>
+                                    <MudText Typo="Typo.h6" Class="mb-3">UI Error Tests</MudText>
+                                    <MudText Typo="Typo.body2" Class="mb-3 text-muted">
+                                        These trigger UI errors shown as snackbars (event-driven notifications)
+                                    </MudText>
+                                    <MudStack>
+                                        <MudButton Variant="Variant.Filled"
+                                                  Color="Color.Error"
+                                                  OnClick="ThrowUIException">
+                                            Throw UI Exception
+                                        </MudButton>
+                                        <MudButton Variant="Variant.Filled"
+                                                  Color="Color.Warning"
+                                                  OnClick="ThrowNullReference">
+                                            Throw Null Reference
+                                        </MudButton>
+                                        <MudButton Variant="Variant.Filled"
+                                                  Color="Color.Secondary"
+                                                  OnClick="ThrowArgumentException">
+                                            Throw Argument Exception
+                                        </MudButton>
+                                    </MudStack>
+                                </MudCardContent>
+                            </MudCard>
+                        </MudItem>
+
+                        <MudItem xs="12" md="6">
+                            <MudCard Class="mb-4">
+                                <MudCardContent>
+                                    <MudText Typo="Typo.h6" Class="mb-3">Network Error Simulation</MudText>
+                                    <MudText Typo="Typo.body2" Class="mb-3 text-muted">
+                                        These simulate network errors → Connectivity: Offline
+                                    </MudText>
+                                    <MudStack>
+                                        <MudButton Variant="Variant.Filled"
+                                                  Color="Color.Error"
+                                                  OnClick="TestNetworkError"
+                                                  Disabled="@isNetworkTesting">
+                                            @(isNetworkTesting ? "Simulating..." : "Simulate Network Error")
+                                        </MudButton>
+                                        <MudButton Variant="Variant.Filled"
+                                                  Color="Color.Warning"
+                                                  OnClick="TestServiceUnavailable"
+                                                  Disabled="@isServiceTesting">
+                                            @(isServiceTesting ? "Simulating..." : "Simulate Service Error")
+                                        </MudButton>
+                                        <MudButton Variant="Variant.Filled"
+                                                  Color="Color.Info"
+                                                  OnClick="TestTimeout"
+                                                  Disabled="@isTimeoutTesting">
+                                            @(isTimeoutTesting ? "Simulating..." : "Simulate Timeout")
+                                        </MudButton>
+                                    </MudStack>
+                                </MudCardContent>
+                            </MudCard>
+                        </MudItem>
+
+                        <MudItem xs="12" md="6">
+                            <MudCard Class="mb-4">
+                                <MudCardContent>
+                                    <MudText Typo="Typo.h6" Class="mb-3">State Demonstration</MudText>
+                                    <MudText Typo="Typo.body2" Class="mb-3 text-muted">
+                                        Watch how errors automatically change application state
+                                    </MudText>
+                                    <MudStack>
+                                        <MudAlert Severity="@GetDemoSeverity()" Variant="Variant.Text" Class="mb-2">
+                                            Current State Combination: <strong>@GetStateDescription()</strong>
+                                        </MudAlert>
+
+                                        @if (currentState.CanAcceptInput)
+                                        {
+                                            <MudText Typo="Typo.body2" Color="Color.Success">
+                                                ✅ System is fully operational - can accept user input
+                                            </MudText>
+                                        }
+                                        else
+                                        {
+                                            <MudText Typo="Typo.body2" Color="Color.Error">
+                                                ❌ System has limitations:
+                                            </MudText>
+                                            @if (currentState.Connectivity == ConnectivityState.Offline)
+                                            {
+                                                <MudText Typo="Typo.body2" Color="Color.Error" Class="ml-4">
+                                                    • No network connectivity
+                                                </MudText>
+                                            }
+                                            @if (currentState.Availability == AvailabilityState.Closed)
+                                            {
+                                                <MudText Typo="Typo.body2" Color="Color.Error" Class="ml-4">
+                                                    • Service is unavailable
+                                                </MudText>
+                                            }
+                                        }
+                                    </MudStack>
+                                </MudCardContent>
+                            </MudCard>
+                        </MudItem>
+
+                        <MudItem xs="12" md="6">
+                            <MudCard Class="mb-4">
+                                <MudCardContent>
+                                    <MudText Typo="Typo.h6" Class="mb-3">Manual State Control</MudText>
+                                    <MudText Typo="Typo.body2" Class="mb-3 text-muted">
+                                        Manually trigger state changes to see all combinations
+                                    </MudText>
+                                    <MudStack>
+                                        <MudButtonGroup Variant="Variant.Outlined" Color="Color.Primary" OverrideStyles="false">
+                                            <MudButton OnClick="() => StateService.UpdateConnectivity(ConnectivityState.Online)">
+                                                Online
+                                            </MudButton>
+                                            <MudButton OnClick="() => StateService.UpdateConnectivity(ConnectivityState.Offline)">
+                                                Offline
+                                            </MudButton>
+                                        </MudButtonGroup>
+
+                                        <MudButtonGroup Variant="Variant.Outlined" Color="Color.Secondary" OverrideStyles="false">
+                                            <MudButton OnClick="() => StateService.UpdateAvailability(AvailabilityState.Open)">
+                                                Open
+                                            </MudButton>
+                                            <MudButton OnClick="() => StateService.UpdateAvailability(AvailabilityState.Closed)">
+                                                Closed
+                                            </MudButton>
+                                        </MudButtonGroup>
+                                    </MudStack>
+                                </MudCardContent>
+                            </MudCard>
+                        </MudItem>
+
+                        <MudItem xs="12">
+                            <MudCard>
+                                <MudCardContent>
+                                    <MudText Typo="Typo.h6" Class="mb-3">Recent Error Reports</MudText>
+                                    @if (recentErrors.Any())
+                                    {
+                                        <MudDataGrid T="ErrorReport" Items="@recentErrors" ReadOnly="true" Filterable="false">
+                                            <Columns>
+                                                <PropertyColumn Property="x => x.Timestamp" Title="Time" Format="HH:mm:ss.fff" />
+                                                <PropertyColumn Property="x => x.ErrorType" Title="Type" />
+                                                <PropertyColumn Property="x => x.Severity" Title="Severity" />
+                                                <PropertyColumn Property="x => x.Component" Title="Component" />
+                                                <PropertyColumn Property="x => x.Exception.Message" Title="Message" />
+                                            </Columns>
+                                        </MudDataGrid>
+                                    }
+                                    else
+                                    {
+                                        <MudText Typo="Typo.body2" Class="text-center pa-4">No errors reported yet</MudText>
+                                    }
+
+                                    <MudButton Variant="Variant.Text"
+                                              Color="Color.Secondary"
+                                              Class="mt-3"
+                                              OnClick="RefreshErrors">
+                                        Refresh
+                                    </MudButton>
+                                </MudCardContent>
+                            </MudCard>
+                        </MudItem>
+                    </MudGrid>
+                </MudPaper>
+            </MudItem>
+        </MudGrid>
+    </MudContainer>
+</ErrorMonitor>
+
+@code {
+    private AppState currentState = AppState.Default;
+    private List<ErrorReport> recentErrors = new();
+    private bool isNetworkTesting = false;
+    private bool isServiceTesting = false;
+    private bool isTimeoutTesting = false;
+
+    protected override void OnInitialized()
+    {
+        currentState = StateService.CurrentState;
+        StateService.StateChanged += OnStateChanged;
+
+        RefreshErrors();
+        ErrorReporting.ErrorReported += OnErrorReported;
+    }
+
+    private void OnStateChanged(AppState newState)
+    {
+        currentState = newState;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnErrorReported(ErrorReport errorReport)
+    {
+        InvokeAsync(() =>
+        {
+            RefreshErrors();
+            StateHasChanged();
+        });
+    }
+
+    private Color GetConnectivityColor() => currentState.Connectivity switch
+    {
+        ConnectivityState.Online => Color.Success,
+        ConnectivityState.Offline => Color.Error,
+        _ => Color.Default
+    };
+
+    private Color GetAvailabilityColor() => currentState.Availability switch
+    {
+        AvailabilityState.Open => Color.Info,
+        AvailabilityState.Closed => Color.Warning,
+        _ => Color.Default
+    };
+
+    private string GetStateDescription() => $"{currentState.Connectivity} + {currentState.Availability}";
+
+    private Severity GetDemoSeverity() => currentState.CanAcceptInput switch
+    {
+        true => Severity.Success,
+        false => Severity.Error
+    };
+
+    private void RefreshErrors()
+    {
+        recentErrors = ErrorReporting.GetRecentErrors(TimeSpan.FromMinutes(5)).ToList();
+    }
+
+    private void ThrowUIException()
+    {
+        throw new InvalidOperationException("Test UI exception for error monitoring");
+    }
+
+    private void ThrowNullReference()
+    {
+        string? nullString = null;
+        var length = nullString!.Length;
+    }
+
+    private void ThrowArgumentException()
+    {
+        throw new ArgumentException("Test argument exception", nameof(ThrowArgumentException));
+    }
+
+    private async Task TestNetworkError()
+    {
+        isNetworkTesting = true;
+
+        // Simulate network error - report directly to demonstrate state change
+        await ErrorReporting.ReportErrorAsync(new ErrorReport
+        {
+            Exception = new HttpRequestException("Simulated network error: Could not resolve host 'nonexistent-domain-12345.com'"),
+            ErrorType = ErrorType.Network,
+            Component = "ErrorTest-NetworkTest",
+            Timestamp = DateTimeOffset.UtcNow,
+            Severity = ErrorSeverity.Critical,
+            Context = new Dictionary<string, object>
+            {
+                ["TestType"] = "Simulated Network Error",
+                ["Url"] = "https://nonexistent-domain-12345.com/api/test",
+                ["ErrorCode"] = "ERR_NAME_NOT_RESOLVED"
+            }
+        });
+
+        isNetworkTesting = false;
+    }
+
+    private async Task TestServiceUnavailable()
+    {
+        isServiceTesting = true;
+
+        // Simulate service unavailable error - report directly to demonstrate state change
+        await ErrorReporting.ReportErrorAsync(new ErrorReport
+        {
+            Exception = new HttpRequestException("Simulated service error: HTTP 503 Service Unavailable"),
+            ErrorType = ErrorType.Service,
+            Component = "ErrorTest-ServiceTest",
+            Timestamp = DateTimeOffset.UtcNow,
+            Severity = ErrorSeverity.Critical,
+            Context = new Dictionary<string, object>
+            {
+                ["TestType"] = "Simulated Service Error",
+                ["Url"] = "https://httpstat.us/503",
+                ["StatusCode"] = 503,
+                ["ErrorDescription"] = "Service temporarily unavailable"
+            }
+        });
+
+        isServiceTesting = false;
+    }
+
+    private async Task TestTimeout()
+    {
+        isTimeoutTesting = true;
+
+        // Simulate timeout error - report directly to demonstrate state change
+        await ErrorReporting.ReportErrorAsync(new ErrorReport
+        {
+            Exception = new TaskCanceledException("Simulated timeout error: Request timed out after 100ms"),
+            ErrorType = ErrorType.Network,
+            Component = "ErrorTest-TimeoutTest",
+            Timestamp = DateTimeOffset.UtcNow,
+            Severity = ErrorSeverity.High,
+            Context = new Dictionary<string, object>
+            {
+                ["TestType"] = "Simulated Timeout Error",
+                ["TimeoutMs"] = 100,
+                ["Url"] = "https://httpstat.us/200?sleep=5000",
+                ["ErrorDescription"] = "Request exceeded timeout threshold"
+            }
+        });
+
+        isTimeoutTesting = false;
+    }
+
+    public void Dispose()
+    {
+        StateService.StateChanged -= OnStateChanged;
+        ErrorReporting.ErrorReported -= OnErrorReported;
+    }
+}

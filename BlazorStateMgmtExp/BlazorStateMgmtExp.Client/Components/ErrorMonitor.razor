@@ -1,0 +1,31 @@
+@using Microsoft.AspNetCore.Components.Web
+@using BlazorStateMgmtExp.Client.Services
+@inject ErrorReportingService ErrorReporting
+@inject ISnackbar Snackbar
+@inherits ErrorBoundaryBase
+
+@ChildContent
+
+@code {
+    [Parameter] public string? ErrorId { get; set; }
+
+    protected override async Task OnErrorAsync(Exception exception)
+    {
+        await ErrorReporting.ReportErrorAsync(new Models.ErrorReport
+        {
+            Exception = exception,
+            ErrorType = Models.ErrorType.UI,
+            Component = ErrorId ?? "Unknown",
+            Timestamp = DateTimeOffset.UtcNow,
+            Severity = Models.ErrorSeverity.High
+        });
+
+        Snackbar.Add($"UI Error: {exception.Message}", Severity.Error, configure: config =>
+        {
+            config.RequireInteraction = true;
+            config.ShowCloseIcon = true;
+        });
+
+        Recover();
+    }
+}
