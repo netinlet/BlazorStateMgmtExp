@@ -10,58 +10,63 @@ public class ErrorReportingService
 
     public event Action<ErrorReport>? ErrorReported;
 
-    public async Task<Result> ReportErrorAsync(ErrorReport errorReport)
+    public async Task<Result> ReportErrorAsync(ErrorReport errorReport) =>
+        await Result.Try(async () =>
+        {
+            _errorHistory.Add(errorReport);
+            ErrorReported?.Invoke(errorReport);
+            await NotifyErrorHandlers(errorReport);
+        }, ex => $"Failed to report error: {ex.Message}");
+
+    public IReadOnlyList<ErrorReport> GetErrorHistory() => _errorHistory.AsReadOnly();
+
+    public IReadOnlyList<ErrorReport> GetRecentErrors(TimeSpan timespan) =>
+        Result.Try(() => DateTimeOffset.UtcNow - timespan)
+              .Map(cutoff => _errorHistory
+                  .Where(e => e.Timestamp >= cutoff)
+                  .OrderByDescending(e => e.Timestamp)
+                  .ToList()
+                  .AsReadOnly())
+              .Match(
+                  success => success,
+                  _ => new List<ErrorReport>().AsReadOnly()
+              );
+
+    public Result AddErrorHandler(Func<ErrorReport, Task> handler) =>
+        Result.Try(() => _errorHandlers.Add(handler),
+                   ex => $"Failed to register error handler: {ex.Message}");
+
+    public Result ClearErrorHistory() =>
+        Result.Try(() => _errorHistory.Clear(),
+                   ex => $"Failed to clear error history: {ex.Message}");
+
+    public void RegisterErrorHandler(Func<ErrorReport, Task> handler) =>
+        _errorHandlers.Add(handler);
+
+    private async Task NotifyErrorHandlers(ErrorReport errorReport)
+    {
+        var handlerTasks = _errorHandlers.Select(handler => ExecuteHandlerSafely(handler, errorReport));
+        var results = await Task.WhenAll(handlerTasks);
+
+        var failures = results.Where(r => r.IsFailure).ToList();
+        if (failures.Any())
+        {
+            // In a real app, you'd log handler failures or emit monitoring events
+            // Could add: public event Action<IReadOnlyList<Result>> HandlerFailures;
+            // Then: HandlerFailures?.Invoke(failures);
+        }
+    }
+
+    private static async Task<Result> ExecuteHandlerSafely(Func<ErrorReport, Task> handler, ErrorReport errorReport)
     {
         try
         {
-            _errorHistory.Add(errorReport);
-
-            ErrorReported?.Invoke(errorReport);
-
-            await NotifyErrorHandlers(errorReport);
-
+            await handler(errorReport);
             return Result.Success();
         }
         catch (Exception ex)
         {
-            return Result.Failure($"Failed to report error: {ex.Message}");
-        }
-    }
-
-    public IReadOnlyList<ErrorReport> GetErrorHistory() => _errorHistory.AsReadOnly();
-
-    public IReadOnlyList<ErrorReport> GetRecentErrors(TimeSpan timespan)
-    {
-        var cutoff = DateTimeOffset.UtcNow - timespan;
-        return _errorHistory
-            .Where(e => e.Timestamp >= cutoff)
-            .OrderByDescending(e => e.Timestamp)
-            .ToList()
-            .AsReadOnly();
-    }
-
-    public void RegisterErrorHandler(Func<ErrorReport, Task> handler)
-    {
-        _errorHandlers.Add(handler);
-    }
-
-    public void ClearErrorHistory()
-    {
-        _errorHistory.Clear();
-    }
-
-    private async Task NotifyErrorHandlers(ErrorReport errorReport)
-    {
-        foreach (var handler in _errorHandlers)
-        {
-            try
-            {
-                await handler(errorReport);
-            }
-            catch
-            {
-                // Silently handle handler failures to prevent cascading errors
-            }
+            return Result.Failure($"Error handler failed: {ex.Message}");
         }
     }
 }
