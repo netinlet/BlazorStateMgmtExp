@@ -9,117 +9,85 @@ public class AppStateService
     private readonly List<Func<AppState, Task>> _stateChangeHandlers = new();
 
     public AppState CurrentState => _currentState;
-    
     public event Action<AppState>? StateChanged;
 
-    public Result UpdateConnectivity(ConnectivityState newState)
-    {
-        try
-        {
-            var newAppState = _currentState.WithConnectivity(newState);
-            return UpdateState(newAppState);
-        }
-        catch (Exception ex)
-        {
-            return Result.Failure($"Failed to update connectivity: {ex.Message}");
-        }
-    }
+    public Result UpdateConnectivity(ConnectivityState newState) =>
+        Result.Try(() => _currentState.WithConnectivity(newState), ex => $"Failed to update connectivity: {ex.Message}")
+              .Bind(UpdateState);
 
-    public Result UpdateAvailability(AvailabilityState newState)
-    {
-        try
-        {
-            var newAppState = _currentState.WithAvailability(newState);
-            return UpdateState(newAppState);
-        }
-        catch (Exception ex)
-        {
-            return Result.Failure($"Failed to update availability: {ex.Message}");
-        }
-    }
+    public Result UpdateAvailability(AvailabilityState newState) =>
+        Result.Try(() => _currentState.WithAvailability(newState), ex => $"Failed to update availability: {ex.Message}")
+              .Bind(UpdateState);
 
-    public Result SimulateNetworkError()
-    {
-        return UpdateConnectivity(ConnectivityState.Offline);
-    }
+    public Result SimulateNetworkError() => UpdateConnectivity(ConnectivityState.Offline);
+    public Result SimulateClosedState() => UpdateAvailability(AvailabilityState.Closed);
 
-    public Result SimulateClosedState()
-    {
-        return UpdateAvailability(AvailabilityState.Closed);
-    }
+    public Result SimulateRecovery() =>
+        Result.Combine(
+            UpdateConnectivity(ConnectivityState.Online),
+            UpdateAvailability(AvailabilityState.Open)
+        );
 
-    public Result SimulateRecovery()
-    {
-        var connectivityResult = UpdateConnectivity(ConnectivityState.Online);
-        var availabilityResult = UpdateAvailability(AvailabilityState.Open);
-        
-        return Result.Combine(connectivityResult, availabilityResult);
-    }
+    public Result HandleErrorReport(ErrorReport errorReport) =>
+        Result.Try(() => DetermineStateChange(errorReport), ex => $"Failed to handle error report: {ex.Message}")
+              .Bind(ApplyStateChanges);
 
-    private Result UpdateState(AppState newState)
-    {
-        try
+    private Result UpdateState(AppState newState) =>
+        Result.Try(() =>
         {
             _currentState = newState;
             StateChanged?.Invoke(_currentState);
             NotifyStateChangeHandlers();
-            return Result.Success();
-        }
-        catch (Exception ex)
-        {
-            return Result.Failure($"State update failed: {ex.Message}");
-        }
+        }, ex => $"State update failed: {ex.Message}");
+
+    private Result ApplyStateChanges((ConnectivityState? connectivity, AvailabilityState? availability) changes)
+    {
+        var results = new List<Result>();
+
+        if (changes.connectivity.HasValue)
+            results.Add(UpdateConnectivity(changes.connectivity.Value));
+
+        if (changes.availability.HasValue)
+            results.Add(UpdateAvailability(changes.availability.Value));
+
+        return results.Any() ? Result.Combine(results.ToArray()) : Result.Success();
     }
 
     private async void NotifyStateChangeHandlers()
     {
-        foreach (var handler in _stateChangeHandlers)
+        var handlerTasks = _stateChangeHandlers.Select(ExecuteHandlerSafely);
+        var results = await Task.WhenAll(handlerTasks);
+
+        var failures = results.Where(r => r.IsFailure).ToList();
+        if (failures.Any())
         {
-            try
-            {
-                await handler(_currentState);
-            }
-            catch
-            {
-                // Log but don't throw - one handler failure shouldn't break others
-            }
+            // In a real app, you'd log these or emit an event for monitoring
+            // Could add: public event Action<IReadOnlyList<Result>> HandlerFailures;
+            // Then: HandlerFailures?.Invoke(failures);
         }
     }
 
-    public void RegisterStateChangeHandler(Func<AppState, Task> handler)
-    {
-        _stateChangeHandlers.Add(handler);
-    }
-
-    public Result HandleErrorReport(ErrorReport errorReport)
+    private static async Task<Result> ExecuteHandlerSafely(Func<AppState, Task> handler, AppState state)
     {
         try
         {
-            var shouldUpdateState = DetermineStateChange(errorReport);
-
-            if (shouldUpdateState.connectivity.HasValue)
-            {
-                var result = UpdateConnectivity(shouldUpdateState.connectivity.Value);
-                if (result.IsFailure) return result;
-            }
-
-            if (shouldUpdateState.availability.HasValue)
-            {
-                var result = UpdateAvailability(shouldUpdateState.availability.Value);
-                if (result.IsFailure) return result;
-            }
-
+            await handler(state);
             return Result.Success();
         }
         catch (Exception ex)
         {
-            return Result.Failure($"Failed to handle error report: {ex.Message}");
+            return Result.Failure($"Handler failed: {ex.Message}");
         }
     }
 
-    private (ConnectivityState? connectivity, AvailabilityState? availability) DetermineStateChange(ErrorReport errorReport)
-    {
-        return errorReport.ErrorType switch
+    private Task<Result> ExecuteHandlerSafely(Func<AppState, Task> handler) =>
+        ExecuteHandlerSafely(handler, _currentState);
+
+    public void RegisterStateChangeHandler(Func<AppState, Task> handler) =>
+        _stateChangeHandlers.Add(handler);
+
+    private static (ConnectivityState? connectivity, AvailabilityState? availability) DetermineStateChange(ErrorReport errorReport) =>
+        errorReport.ErrorType switch
         {
             ErrorType.Network => (ConnectivityState.Offline, null),
             ErrorType.Service when errorReport.Severity == ErrorSeverity.Critical => (null, AvailabilityState.Closed),
@@ -127,5 +95,4 @@ public class AppStateService
             ErrorType.Critical => (ConnectivityState.Offline, AvailabilityState.Closed),
             _ => (null, null)
         };
-    }
 }
