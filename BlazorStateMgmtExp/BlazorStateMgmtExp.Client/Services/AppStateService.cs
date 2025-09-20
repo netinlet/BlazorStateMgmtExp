@@ -3,8 +3,9 @@ using BlazorStateMgmtExp.Client.Models;
 
 namespace BlazorStateMgmtExp.Client.Services;
 
-public class AppStateService
+public class AppStateService : IDisposable
 {
+    private bool _isDisposed;
     private AppState _currentState = AppState.Default;
     private readonly List<Func<AppState, Task>> _stateChangeHandlers = new();
 
@@ -55,6 +56,8 @@ public class AppStateService
 
     private async void NotifyStateChangeHandlers()
     {
+        if (_isDisposed) return;
+
         var handlerTasks = _stateChangeHandlers.Select(ExecuteHandlerSafely);
         var results = await Task.WhenAll(handlerTasks);
 
@@ -85,6 +88,18 @@ public class AppStateService
 
     public void RegisterStateChangeHandler(Func<AppState, Task> handler) =>
         _stateChangeHandlers.Add(handler);
+
+    public void RemoveStateChangeHandler(Func<AppState, Task> handler) =>
+        _stateChangeHandlers.Remove(handler);
+
+    public void Dispose()
+    {
+        if (_isDisposed) return;
+
+        _stateChangeHandlers.Clear();
+        StateChanged = null;
+        _isDisposed = true;
+    }
 
     private static (ConnectivityState? connectivity, AvailabilityState? availability) DetermineStateChange(ErrorReport errorReport) =>
         errorReport.ErrorType switch

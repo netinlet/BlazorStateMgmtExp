@@ -3,8 +3,9 @@ using CSharpFunctionalExtensions;
 
 namespace BlazorStateMgmtExp.Client.Services;
 
-public class StateErrorIntegrationService
+public class StateErrorIntegrationService : IDisposable
 {
+    private bool _isDisposed;
     private readonly AppStateService _stateService;
     private readonly ErrorReportingService _errorReporting;
 
@@ -16,9 +17,13 @@ public class StateErrorIntegrationService
         _errorReporting.RegisterErrorHandler(HandleErrorReport);
     }
 
-    private async Task HandleErrorReport(ErrorReport errorReport) =>
+    private async Task HandleErrorReport(ErrorReport errorReport)
+    {
+        if (_isDisposed) return;
+
         await ProcessStateUpdate(errorReport)
                 .TapError(async error => await ReportIntegrationError(errorReport, error));
+    }
 
     private Result ProcessStateUpdate(ErrorReport errorReport) =>
         Result.Try(() => _stateService.HandleErrorReport(errorReport))
@@ -55,4 +60,12 @@ public class StateErrorIntegrationService
                 ["OriginalErrorType"] = "Unknown"
             }
         );
+
+    public void Dispose()
+    {
+        if (_isDisposed) return;
+
+        _errorReporting.RemoveErrorHandler(HandleErrorReport);
+        _isDisposed = true;
+    }
 }

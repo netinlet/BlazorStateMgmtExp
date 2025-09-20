@@ -3,8 +3,9 @@ using CSharpFunctionalExtensions;
 
 namespace BlazorStateMgmtExp.Client.Services;
 
-public class ErrorReportingService
+public class ErrorReportingService : IDisposable
 {
+    private bool _isDisposed;
     private readonly List<ErrorReport> _errorHistory = new();
     private readonly List<Func<ErrorReport, Task>> _errorHandlers = new();
 
@@ -43,8 +44,23 @@ public class ErrorReportingService
     public void RegisterErrorHandler(Func<ErrorReport, Task> handler) =>
         _errorHandlers.Add(handler);
 
+    public void RemoveErrorHandler(Func<ErrorReport, Task> handler) =>
+        _errorHandlers.Remove(handler);
+
+    public void Dispose()
+    {
+        if (_isDisposed) return;
+
+        _errorHandlers.Clear();
+        _errorHistory.Clear();
+        ErrorReported = null;
+        _isDisposed = true;
+    }
+
     private async Task NotifyErrorHandlers(ErrorReport errorReport)
     {
+        if (_isDisposed) return;
+
         var handlerTasks = _errorHandlers.Select(handler => ExecuteHandlerSafely(handler, errorReport));
         var results = await Task.WhenAll(handlerTasks);
 
